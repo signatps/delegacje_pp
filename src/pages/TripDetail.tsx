@@ -131,20 +131,29 @@ export function TripDetailPage() {
       advances,
       exchangeRates: rates,
     });
-    setSettlementInfo(result);
     const now = new Date().toISOString();
-    await saveSettlement({
-      id: uuid(),
+    const previous = await getSettlementForTrip(trip!.id);
+    const saved = await saveSettlement({
+      id: previous?.id ?? uuid(),
       tripId: trip!.id,
-      status: "draft",
+      status: previous?.status === "accepted" || previous?.status === "settled" ? previous.status : "draft",
       dueAt: result.dueAt,
       totalDueBeforeAdvance: result.totalDueBeforeAdvance,
       advancesPaid: result.advancesPaid,
       amountToPayOrReturn: result.amountToPayOrReturn,
       companyPaidCosts: result.companyPaidCosts,
       lines: result.lines,
-      createdAt: now,
+      createdAt: previous?.createdAt ?? now,
       updatedAt: now,
+    });
+    setSettlementInfo({
+      ...result,
+      lines: saved.lines,
+      totalDueBeforeAdvance: saved.totalDueBeforeAdvance,
+      advancesPaid: saved.advancesPaid,
+      amountToPayOrReturn: saved.amountToPayOrReturn,
+      companyPaidCosts: saved.companyPaidCosts,
+      dueAt: saved.dueAt ?? result.dueAt,
     });
     await setTripStatus(trip!.id, "settlement_draft", "Wygenerowano rozliczenie");
     await refresh();

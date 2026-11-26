@@ -516,7 +516,14 @@ export async function saveAdvance(advance: Advance) {
 
 export async function saveSettlement(settlement: Settlement) {
   const db = await getDb();
-  const existing = get(db, `SELECT id FROM settlement WHERE id=?`, [settlement.id]);
+  // One settlement per trip. A new id on recalculation must update the existing row.
+  const existing = get<Record<string, unknown>>(
+    db,
+    `SELECT id, created_at FROM settlement WHERE trip_id=? OR id=? ORDER BY CASE WHEN trip_id=? THEN 0 ELSE 1 END LIMIT 1`,
+    [settlement.tripId, settlement.id, settlement.tripId],
+  );
+  const id = existing ? String(existing.id) : settlement.id;
+  const createdAt = existing ? String(existing.created_at) : settlement.createdAt;
   const params = [
     settlement.tripId,
     settlement.status,
@@ -532,18 +539,18 @@ export async function saveSettlement(settlement: Settlement) {
     run(
       db,
       `UPDATE settlement SET trip_id=?, status=?, due_at=?, total_due_before_advance=?, advances_paid=?, amount_to_pay_or_return=?, company_paid_costs=?, lines_json=?, updated_at=? WHERE id=?`,
-      [...params, settlement.id],
+      [...params, id],
     );
   } else {
     run(
       db,
       `INSERT INTO settlement(id, trip_id, status, due_at, total_due_before_advance, advances_paid, amount_to_pay_or_return, company_paid_costs, lines_json, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [settlement.id, ...params.slice(0, -1), settlement.createdAt, settlement.updatedAt],
+      [id, ...params.slice(0, -1), createdAt, settlement.updatedAt],
     );
   }
-  await audit("admin", existing ? "update" : "create", "settlement", settlement.id, settlement.status);
-  return settlement;
+  await audit("admin", existing ? "update" : "create", "settlement", id, settlement.status);
+  return { ...settlement, id, createdAt };
 }
 
 export async function getSettlementForTrip(tripId: string): Promise<Settlement | null> {
